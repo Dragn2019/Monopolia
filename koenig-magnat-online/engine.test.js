@@ -72,7 +72,7 @@ test('Taxi: pay, get random cells, ride to one of them',()=>{
 });
 test('Utilities: dice x4, both owned x10',()=>{
   const s=game(2),o=s.players[0].id,u=DATA.BOARD.map((c,i)=>i).filter(i=>DATA.BOARD[i].t==='utility');
-  s.owner[u[0]]=o; assert.equal(E.rent(s,u[0],9),36); s.owner[u[1]]=o; assert.equal(E.rent(s,u[0],9),90);
+  s.owner[u[0]]=o; assert.equal(E.rent(s,u[0],9),90); s.owner[u[1]]=o; assert.equal(E.rent(s,u[0],9),225);
 });
 test('Mortgage returns to bank after 15 own turns',()=>{
   const s=game(2),p=s.players[s.turn]; s.owner[1]=p.id; act(s,'mortgage',{cell:1}); assert.equal(s.mortT[1],15);
@@ -181,4 +181,13 @@ test('fire cell option: landing on camera cell starts a fire instead of a fine',
     if(on){assert.equal(s.step,'fire');assert.equal(s.fire.cell,1);assert.equal(p.money,before);}
     else{assert.notEqual(s.step,'fire');assert.ok(p.money<before);}
   }
+});
+test('Surrender in rent debt: creditor gets the debt covered by cash + sold houses + mortgage value',()=>{
+  const s=game(3),p=s.players[s.turn],cr=s.players[(s.turn+1)%3];
+  E.groupCells(1).forEach(i=>{s.owner[i]=p.id;s.houses[i]=2;}); s.owner[5]=p.id; s.mort[5]=true;
+  p.money=400; s.debt={pid:p.id,amount:1000,to:cr.id}; s.step='debt'; const before=cr.money;
+  const assets=400+E.groupCells(1).reduce((a,i)=>a+2*E.sellBack(D.BOARD[i])+D.BOARD[i].price/2,0);
+  act(s,'bankrupt'); assert.equal(cr.money-before,Math.min(1000,assets));
+  const s2=game(3),q=s2.players[s2.turn],c2=s2.players[(s2.turn+1)%3]; q.money=400; s2.owner[39]=q.id; s2.debt={pid:q.id,amount:500,to:c2.id}; s2.step='debt'; const b2=c2.money;
+  E.apply(s2,{type:'bankrupt',pid:q.id}); assert.equal(c2.money-b2,500);
 });

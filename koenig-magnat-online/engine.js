@@ -57,7 +57,7 @@
   // Продажа дома банку: полная цена дома (SELL_RATE = 1)
   E.sellBack = (c) => GROUPS[c.g].house * DATA.SELL_RATE;
   E.houseCost = (s, p, c) => (p && p.halfHouse ? GROUPS[c.g].house / 2 : GROUPS[c.g].house);
-  E.utilMult = (s, i) => (s.owner[i] && countType(s, s.owner[i], 'utility') >= 2 ? 10 : 4);
+  E.utilMult = (s, i) => (s.owner[i] && countType(s, s.owner[i], 'utility') >= 2 ? 25 : 10);
   E.netWorth = (s, p) => {
     let w = p.money;
     BOARD.forEach((c, i) => {
@@ -230,7 +230,9 @@
     }
     if (fx.nearest) {
       const hit = (i) => (fx.nearest === 'club' ? DATA.CLUBS.includes(i) : BOARD[i].t === 'transport');
-      let i = p.pos; do { i = (i + 1) % 40; } while (!hit(i));
+      let i = p.pos;
+      if (fx.nearest === 'club') i = DATA.CLUBS[rnd(DATA.CLUBS.length)]; // клуб — случайный, а не ближайший: иначе почти всегда Фиджи
+      else do { i = (i + 1) % 40; } while (!hit(i));
       moveTo(s, p, i, true);
       return land(s, p, 2);
     }
@@ -279,18 +281,25 @@
   function doBankrupt(s, p) {
     const d = s.debt && s.debt.pid === p.id ? s.debt : null;
     const cred = d && d.to && d.to !== 'pot' && d.to !== 'each' ? P(s, d.to) : null;
+    // Кредитор получает долг целиком, насколько хватает имущества: деньги + продажа домов + залог незаложенных полей
+    let got = 0;
+    if (cred) {
+      let assets = Math.max(0, p.money);
+      BOARD.forEach((c, i) => { if (s.owner[i] !== p.id) return; if (s.houses[i]) assets += s.houses[i] * E.sellBack(c); if (!s.mort[i]) assets += mortVal(i); });
+      got = Math.min(d.amount, assets);
+    }
     // Все поля сдавшегося становятся пустыми: дома снесены, залоги сняты, поля снова продаются
     BOARD.forEach((c, i) => {
       if (s.owner[i] !== p.id) return;
       delete s.houses[i]; delete s.owner[i]; delete s.mort[i];
       if (s.mortT) delete s.mortT[i]; if (s.closed) delete s.closed[i];
     });
-    if (cred) cred.money += Math.max(0, p.money);
+    if (cred && got) { cred.money += got; ev(s, { t: 'pay', from: p.id, to: cred.id, amount: got }); }
     p.money = 0; p.jailCards = 0; p.bankrupt = true; p.jail = 0;
     if (d) s.debt = null;
     if (s.trade && (s.trade.from === p.id || s.trade.to === p.id)) s.trade = null;
     ev(s, { t: 'bankrupt', pid: p.id });
-    log(s, `${p.name} выбывает${cred ? `: остаток денег уходит игроку ${cred.name}` : ''}, все поля снова свободны`);
+    log(s, `${p.name} выбывает${cred ? `: ${cred.name} получает ${money(got)} из ${money(d.amount)} долга (деньги + проданное имущество)` : ''}, все поля снова свободны`);
     if (over(s)) return endGame(s);
     if (cur(s).id === p.id) nextTurn(s);
   }

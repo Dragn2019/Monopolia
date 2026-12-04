@@ -18,7 +18,7 @@ test('Card text remains in shared history and effects apply',()=>{const s=game(1
 test('Save roundtrip preserves board and next actor',()=>{const s=game(1);act(s,'roll',{dice:[1,2]});act(s,'buy');const saved=JSON.parse(JSON.stringify(s));assert.equal(saved.owner[3],saved.players[0].id);assert.equal(saved.step,'roll');});
 test('Police sends token to jail',()=>{const s=game(1);s.players[0].pos=27;act(s,'roll',{dice:[1,2]});assert.equal(s.players[0].pos,10);assert.equal(s.players[0].jail,1);});
 test('Trade transfers selected properties and money',()=>{const s=game(2),from=E.actor(s),to=s.players.find(p=>p.id!==from).id;s.owner[1]=from;s.owner[3]=to;act(s,'proposeTrade',{to,give:[1],get:[3],giveMoney:20,getMoney:0});act(s,'acceptTrade',{pid:to});assert.equal(s.owner[1],to);assert.equal(s.owner[3],from);assert.equal(s.players.find(p=>p.id===from).money,1480);});
-test('Rent requires payment even with sufficient funds and then advances',()=>{const s=game(2),payer=E.actor(s),owner=s.players.find(p=>p.id!==payer).id;s.owner[3]=owner;s.players[s.turn].pos=0;let dice=[0,.2];E.rng=()=>dice.shift()??0;act(s,'roll');assert.equal(s.step,'debt');assert.equal(E.actor(s),payer);assert.equal(s.players.find(p=>p.id===payer).money,1500);act(s,'payDebt');assert.equal(s.players.find(p=>p.id===payer).money,1496);assert.equal(E.actor(s),owner);assert.equal(s.step,'roll');E.rng=Math.random;});
+test('Rent requires payment even with sufficient funds and then advances',()=>{const s=game(2),payer=E.actor(s),owner=s.players.find(p=>p.id!==payer).id;s.owner[3]=owner;s.ball=-1;s.players[s.turn].pos=0;let dice=[0,.2];E.rng=()=>dice.shift()??0;act(s,'roll');assert.equal(s.step,'debt');assert.equal(E.actor(s),payer);assert.equal(s.players.find(p=>p.id===payer).money,1500);act(s,'payDebt');assert.equal(s.players.find(p=>p.id===payer).money,1496);assert.equal(E.actor(s),owner);assert.equal(s.step,'roll');E.rng=Math.random;});
 test('Trade rejected outside current turn',()=>{const s=game(2),other=s.players.find(p=>p.id!==E.actor(s)).id;assert.ok(E.apply(s,{type:'proposeTrade',pid:other,to:E.actor(s),giveMoney:10}));});
 
 // ---- Пожар ----
@@ -190,4 +190,17 @@ test('Surrender in rent debt: creditor gets the debt covered by cash + sold hous
   act(s,'bankrupt'); assert.equal(cr.money-before,Math.min(1000,assets));
   const s2=game(3),q=s2.players[s2.turn],c2=s2.players[(s2.turn+1)%3]; q.money=400; s2.owner[39]=q.id; s2.debt={pid:q.id,amount:500,to:c2.id}; s2.step='debt'; const b2=c2.money;
   E.apply(s2,{type:'bankrupt',pid:q.id}); assert.equal(c2.money-b2,500);
+});
+test('2x2: ask teammate for money, teammate gives or declines',()=>{
+  const s=E.newGame('host');['a','b','c','d'].forEach((id,k)=>E.apply(s,{type:'join',pid:id,name:id.toUpperCase(),token:D.TOKENS[k].id}));
+  E.apply(s,{type:'setOpt',pid:'host',opt:{teams:true}});assert.equal(E.apply(s,{type:'start',pid:'host'}),null);
+  const p=s.players[0],m=s.players.find(x=>x!==p&&E.mate(s,p.id,x.id)),foe=s.players.find(x=>x!==p&&!E.mate(s,p.id,x.id));
+  assert.ok(E.apply(s,{type:'giveMoney',pid:foe.id,to:p.id,amount:10}),'cannot give to opponent');
+  assert.equal(E.apply(s,{type:'askMoney',pid:p.id,amount:300}),null);assert.equal(s.ask.to,m.id);
+  assert.ok(E.apply(s,{type:'askDecline',pid:foe.id}),'only mate answers');
+  const pm=p.money,mm=m.money;assert.equal(E.apply(s,{type:'giveMoney',pid:m.id}),null);
+  assert.equal(p.money,pm+300);assert.equal(m.money,mm-300);assert.equal(s.ask,null);
+  E.apply(s,{type:'askMoney',pid:p.id,amount:99999});assert.ok(E.apply(s,{type:'giveMoney',pid:m.id}),'not enough money');
+  assert.equal(E.apply(s,{type:'askDecline',pid:m.id}),null);assert.equal(s.ask,null);
+  const s2=game(3);assert.ok(E.apply(s2,{type:'askMoney',pid:s2.players[0].id,amount:10}),'only in 2x2');
 });

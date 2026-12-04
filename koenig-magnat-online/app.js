@@ -324,6 +324,7 @@ async function playEvents(ns) {
       case 'chat': noteChat(e, ns); break;
       case 'emo': flo(e.pid, e.e, 'emo'); Snd.play('pop'); break;
       case 'trade': if (mine(e.to)) Snd.play('myturn'); else Snd.play('offer'); break;
+      case 'ask': if (mine(e.pid)) Snd.play('myturn'); break;
       case 'deal': Snd.play('buy'); break;
       case 'debt': Snd.play('low'); break;
       case 'timeout': flo(e.pid, '⏰', 'minus'); break;
@@ -657,6 +658,21 @@ function renderTradePop(my, local, btn) {
   const btns = forMe ? btn('Принять', { type: 'acceptTrade', pid: t.to }, 'primary') + btn('Отказаться', { type: 'rejectTrade', pid: t.to }) : mine ? btn('Отменить', { type: 'rejectTrade' }) : '';
   return `<div class="tpop"><p class="thead">${head}</p><div class="tcols">${left}<span class="tarrow">⇄</span>${right}</div>${btns ? `<div class="btns">${btns}</div>` : ''}</div>`;
 }
+// 2×2: кнопка «Попросить у напарника» и окно просьбы у напарника
+function askBtn(my, lack, btn) {
+  if (!V.team || lack <= 0) return '';
+  const mate = V.players.find((x) => !x.bankrupt && x.id !== my && Engine.mate(V, my, x.id));
+  if (!mate) return '';
+  if (V.ask && V.ask.from === my) return `<p class="wait">Ждём ответа <b>${esc(mate.name)}</b>: просишь ${money(V.ask.amount)}</p>`;
+  return btn('Попросить у напарника · ' + money(lack), { type: 'askMoney', amount: lack }, 'askbtn');
+}
+function renderAskPop(my, local, btn) {
+  const a = V.ask; if (!a) return '';
+  const f = PL(a.from), t = PL(a.to);
+  if (!local && my !== a.to) return '';
+  const can = t.money >= a.amount;
+  return `<div class="tpop askpop"><p class="thead"><b>${esc(f.name)}</b> просит у ${local ? esc(t.name) : 'тебя'} <b>${money(a.amount)}</b></p><p class="askhave">У ${local ? esc(t.name) : 'тебя'} ${money(t.money)}</p><div class="btns">${btn('Дать ' + money(a.amount), { type: 'giveMoney', pid: a.to }, 'primary', !can)}${btn('Отказать', { type: 'askDecline', pid: a.to })}</div></div>`;
+}
 function renderStage() {
   const my = me(), actor = Engine.actor(V), cp = V.players[V.turn], mp = PL(my), local = mode === 'local';
   const btn = (label, a, cls, dis) => `<button class="${cls || ''}" ${dis ? 'disabled' : ''} data-a='${esc(JSON.stringify(a))}'>${label}</button>`;
@@ -667,6 +683,7 @@ function renderStage() {
     h = '<button class="primary big" id="bnew">Новая игра</button>';
   } else {
     if (V.trade && (local || my === V.trade.from || my === V.trade.to)) tb = renderTradePop(my, local, btn);
+    if (V.ask) tb += renderAskPop(my, local, btn);
     if (V.auction) {
       const au = V.auction, ap = PL(actor);
       const nextBid = au.bidder ? au.bid + DATA.AUCTION_STEP : BOARD[au.cell].price;
@@ -679,14 +696,14 @@ function renderStage() {
       if (my === f.pid) {
         h = `<h3 class="turnh bad">Пожар на «${esc(c.name)}»</h3><p>Потуши за ${money(f.cost)} — поле останется у тебя. Откажешься — поле сгорит${V.houses[f.cell] ? ' вместе с домами' : ''} и вернётся банку.</p>`;
         h += `<div class="btns">${btn('Потушить ' + money(f.cost), { type: 'fireSave' }, 'primary', lack > 0)}${btn('Отказаться', { type: 'fireGiveUp' })}</div>`;
-        if (lack > 0) h += manage('Не хватает ' + money(lack) + ' · заложить');
+        if (lack > 0) h += manage('Не хватает ' + money(lack) + ' · заложить') + askBtn(my, lack, btn);
       } else h = `<p class="wait">Пожар на «${esc(c.name)}». <b>${esc(fp.name)}</b> решает, тушить ли…</p>`;
     } else if (V.debt) {
       const d = V.debt, dp = PL(d.pid), lack = d.amount - dp.money, cred = d.to && PL(d.to);
       const what = cred ? 'Аренда · ' + esc(cred.name) : d.to === 'each' ? 'Выплата всем' : 'Платёж';
       if (my === d.pid) {
         h = `<h3 class="turnh">${what}: ${money(d.amount)}</h3>${lack > 0 ? `<p>Не хватает ${money(lack)}. Заложи участки или продай дома.</p>` : ''}`;
-        h += `<div class="btns">${btn((cred ? 'Оплатить аренду ' : 'Оплатить ') + money(d.amount), { type: 'payDebt' }, 'primary', lack > 0)}${manage('Заложить')}${lack > 0 ? btn('Сдаться', { type: 'bankrupt' }, 'danger') : ''}</div>`;
+        h += `<div class="btns">${btn((cred ? 'Оплатить аренду ' : 'Оплатить ') + money(d.amount), { type: 'payDebt' }, 'primary', lack > 0)}${manage('Заложить')}${lack > 0 ? btn('Сдаться', { type: 'bankrupt' }, 'danger') : ''}</div>${askBtn(my, lack, btn)}`;
       } else h = `<p class="wait"><b>${esc(dp.name)}</b> платит ${money(d.amount)}${cred ? ' игроку ' + esc(cred.name) : ''}…</p>`;
     } else if (V.step === 'taxi' && V.taxi) {
       const tx = V.taxi;
@@ -707,7 +724,7 @@ function renderStage() {
         } else if (V.step === 'buy') {
           const c = BOARD[cp.pos], lack = c.price - cp.money;
           h = `<div class="btns">${btn('Купить ' + money(c.price), { type: 'buy' }, 'primary', lack > 0)}${btn('На аукцион', { type: 'pass' })}</div>`;
-          if (lack > 0) h += manage('Не хватает ' + money(lack) + ' · заложить');
+          if (lack > 0) h += manage('Не хватает ' + money(lack) + ' · заложить') + askBtn(my, lack, btn);
         } else h = '<p class="wait">Передаём ход…</p>';
       } else h = `<p class="wait">Ходит <b>${esc(cp.name)}</b>${V.step === 'buy' ? ', думает о покупке' : ''}…</p>`;
     }
@@ -955,7 +972,7 @@ const RULES = [
   ['timer', '#0f9b94', 'Таймер', 'На каждое решение есть время. Не успел — игра сама бросит кубики, откажется от покупки (клетка уйдёт на аукцион) или спасует на аукционе.'],
   ['ball', '#dba514', 'Мячик и общак', 'Мячик Челси лежит на случайной клетке: встал на неё — получи +$500k, мячик улетает дальше. Общак у Дома Советов — домашнее правило, его включает создатель комнаты: тогда штрафы копятся и достаются тому, кто встал на парковку.'],
   ['fire', '#e0602b', 'Поджигатель', 'Опция в лобби. Поле «Штраф с камеры» превращается в «Поджигателя»: встал на него — загорается твоё случайное незаложенное поле. Тушишь за 80% стоимости поля с домами (минимум ' + money(DATA.FIRE_COST) + ') или отдаёшь его банку.'],
-  ['swap', '#3d7be0', 'Режим 2×2', 'Четыре игрока, две команды. Ходите по очереди: игрок одной команды, потом другой. На поле напарника аренду не платишь, а меняться с ним можно без ограничения 50%. С соперниками обмен как обычно. Побеждает команда, в которой остался хоть один игрок.'],
+  ['swap', '#3d7be0', 'Режим 2×2', 'Четыре игрока, две команды. Ходите по очереди: игрок одной команды, потом другой. На поле напарника аренду не платишь, а меняться с ним можно без ограничения 50%. С соперниками обмен как обычно. Побеждает команда, в которой остался хоть один игрок. Не хватает денег на аренду, покупку или тушение — можно попросить у напарника, он решает, дать или нет.'],
   ['crown', '#a9683f', 'Победа', 'Нечем платить и нечего продать — банкрот: всё уходит тому, кому должен. Последний оставшийся забирает Калининград.'],
 ];
 function rulesModal() {

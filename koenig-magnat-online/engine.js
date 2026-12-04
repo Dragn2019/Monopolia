@@ -152,7 +152,7 @@
   }
   function nextTurn(s) {
     tickMortgages(s, cur(s)); tickClosed(s, cur(s));
-    s.trade = null; s.tradeDeadline = 0; s.taxi = null; s.built = {}; s.card = null;
+    s.trade = null; s.tradeDeadline = 0; s.taxi = null; s.built = {}; s.card = null; s.ask = null;
     s.again = false; s.doubles = 0;
     for (let guard = 0; guard < s.players.length * 2; guard++) {
       s.turn = (s.turn + 1) % s.players.length;
@@ -298,6 +298,7 @@
     p.money = 0; p.jailCards = 0; p.bankrupt = true; p.jail = 0;
     if (d) s.debt = null;
     if (s.trade && (s.trade.from === p.id || s.trade.to === p.id)) s.trade = null;
+    if (s.ask && (s.ask.from === p.id || s.ask.to === p.id)) s.ask = null;
     ev(s, { t: 'bankrupt', pid: p.id });
     log(s, `${p.name} выбывает${cred ? `: ${cred.name} получает ${money(got)} из ${money(d.amount)} долга (деньги + проданное имущество)` : ''}, все поля снова свободны`);
     if (over(s)) return endGame(s);
@@ -567,6 +568,37 @@
     fireGiveUp(s, a) {
       if (!s.fire || s.fire.pid !== a.pid) return 'Сейчас нечего спасать';
       burnDown(s);
+    },
+    // 2×2: попросить денег у напарника и ответить на просьбу
+    askMoney(s, a) {
+      if (s.phase !== 'play' || !s.team) return 'Просить деньги можно только в режиме 2×2';
+      const p = P(s, a.pid); if (!p || p.bankrupt) return 'Ты не в игре';
+      const m = alive(s).find((x) => x.id !== p.id && E.mate(s, p.id, x.id));
+      if (!m) return 'Напарник уже выбыл';
+      const amount = Math.round(+a.amount || 0);
+      if (amount <= 0) return 'Укажи сумму';
+      if (s.ask && s.ask.from === p.id) return 'Уже ждём ответа напарника';
+      s.ask = { from: p.id, to: m.id, amount };
+      ev(s, { t: 'ask', pid: m.id, from: p.id, amount });
+      log(s, `${p.name} просит у напарника ${m.name} ${money(amount)}`);
+    },
+    giveMoney(s, a) {
+      if (s.phase !== 'play' || !s.team) return 'Передавать деньги можно только в режиме 2×2';
+      const p = P(s, a.pid); if (!p || p.bankrupt) return 'Ты не в игре';
+      const ask = s.ask && s.ask.to === p.id ? s.ask : null;
+      const to = P(s, a.to || (ask && ask.from));
+      if (!to || to.bankrupt || !E.mate(s, p.id, to.id)) return 'Деньги можно передать только напарнику';
+      const amount = Math.round(+(a.amount != null ? a.amount : ask ? ask.amount : 0));
+      if (amount <= 0) return 'Укажи сумму';
+      if (p.money < amount) return `У тебя только ${money(p.money)}`;
+      transfer(s, p, amount, to.id);
+      if (s.ask && s.ask.from === to.id) s.ask = null;
+      log(s, `${p.name} даёт напарнику ${to.name} ${money(amount)}`);
+    },
+    askDecline(s, a) {
+      if (!s.ask || s.ask.to !== a.pid) return 'Нет просьбы';
+      const p = P(s, a.pid), f = P(s, s.ask.from); s.ask = null;
+      log(s, `${p.name} не даёт денег напарнику ${f.name}`);
     },
     payDebt(s, a) {
       const d = s.debt;
